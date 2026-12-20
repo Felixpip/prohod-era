@@ -71,6 +71,19 @@
                 transition:transform .06s linear; }
   .stick .ico{ position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; }
   .stick .knob svg{ position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; }
+  /* кнопки «вверх»/«вниз» в режиме полёта: маленькие круги с чёрной стрелкой
+     у джойстика движения (#pad); видны только в полёте — класс .on ставит setMode.
+     Обе кнопки — над «своими» джойстиками, центр на окружности радиуса ~83px от центра
+     джойстика (60+21+2px зазор): «вниз» — у левого (движение), «вверх» — у правого (обзор). */
+  .flyBtn{ position:fixed; bottom:133px; width:42px; height:42px; padding:0; z-index:14;
+           border-radius:50%; border:2px solid rgba(0,0,0,.35); background:transparent;
+           color:#111; display:none; place-items:center; cursor:pointer;
+           touch-action:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+  .flyBtn.on{ display:grid; }
+  .flyBtn.act{ background:rgba(0,0,0,.14); }
+  .flyBtn svg{ width:24px; height:24px; display:block; pointer-events:none; }
+  #flyUp{ right:20px; }     /* справа у правого джойстика (зеркально «вниз») */
+  #flyDn{ left:20px; }      /* слева у левого джойстика */
   /* кнопка «на старт» — по центру между кружками, с домиком */
   #homeBtn{ position:fixed; left:50%; bottom:22px; transform:translateX(-50%); z-index:14;
             width:60px; height:60px; padding:0; border-radius:0; cursor:pointer;
@@ -127,7 +140,7 @@
   body.vr #vrBtn{ display:none !important; }
   body.gyro #lookpad{ display:none; }
   body.vr #wallsBtn, body.vr #modeBtn, body.vr .stick, body.vr #hud, body.vr #dot,
-  body.vr #lampBtn, body.vr #homeBtn, body.vr #fsBtn{ display:none !important; }
+  body.vr #lampBtn, body.vr #homeBtn, body.vr #fsBtn, body.vr .flyBtn{ display:none !important; }
   #vrMsg{ position:fixed; inset:0; z-index:15; display:none; pointer-events:none; }
   body.vr #vrMsg{ display:flex; }
   #vrMsg div{ width:50%; display:flex; align-items:center; justify-content:center; padding:0 10px; }
@@ -211,6 +224,20 @@
   </svg>
   <div class="knob"></div>
 </div>
+<button id="flyUp" class="flyBtn" aria-label="Выше" title="Вверх (Space)">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 19 V5"/><path d="M6.5 10.5 L12 5 L17.5 10.5"/>
+    </g>
+  </svg>
+</button>
+<button id="flyDn" class="flyBtn" aria-label="Ниже" title="Вниз (Q)">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 5 V19"/><path d="M6.5 13.5 L12 19 L17.5 13.5"/>
+    </g>
+  </svg>
+</button>
 <div id="lookpad" class="stick">
   <div class="knob">
     <svg viewBox="0 0 52 52" aria-hidden="true">
@@ -416,6 +443,8 @@ const $callouts = document.getElementById('callouts');
 const $lampBtn = document.getElementById('lampBtn');
 const $fsBtn  = document.getElementById('fsBtn');
 const $homeBtn = document.getElementById('homeBtn');
+const $flyUp = document.getElementById('flyUp');
+const $flyDn = document.getElementById('flyDn');
 
 $keys.innerHTML = isTouch
   ? `<div>Левый круг — идти</div><div>Правый круг — поворот</div><div>Палец по экрану — обзор</div><div>Кнопка «Прозр.» — прозрачность стен</div><div>Кнопка «Гироскоп» — обзор поворотом телефона</div><div>Тап по объекту — сноска; тап по номеру — убрать, по тексту — изменить подпись</div><div>Кнопка ⛶ рядом с фонариком — во весь экран</div><div>Кнопка с очками справа — VR режим (картонный шлем)</div>`
@@ -725,6 +754,12 @@ function setMode(m) {
 
   mode = m;
   vy = 0;
+
+  /* кнопки вверх/вниз — только в полёте; вышли из полёта — сбрасываем нажатия */
+  const isFly = m === 'fly';
+  $flyUp.classList.toggle('on', isFly);
+  $flyDn.classList.toggle('on', isFly);
+  if (!isFly) { flyHold.up = false; flyHold.down = false; }
 
   if (m === 'ceiling') {
     /* ставим на крышу, не выходя за её границы */
@@ -1477,7 +1512,7 @@ function tapEnd(e) {
 canvas.addEventListener('touchstart', (e) => {
   if (vrMode) {
     /* в VR идём, пока палец держится на экране */
-    if (!vrWalking) { vrWalking = true; vrMsg('Идём…', 0); }
+    vrWalking = true;                 // идём, пока палец на экране; никаких надписей
     e.preventDefault();
     return;
   }
@@ -1506,8 +1541,7 @@ function endTouch(e) {
   if (vrMode) {
     /* все пальцы подняты — остановились */
     if (e.touches.length === 0 && vrWalking) {
-      vrWalking = false;
-      vrMsg('Стоим.', 1400);
+      vrWalking = false;              // остановились — молча
       console.info('[walker] VR: стоп');
     }
     return;
@@ -1558,6 +1592,27 @@ function stickSetup(s) {
 }
 stickSetup(stickMove);
 stickSetup(stickLook);
+
+/* ── кнопки «вверх»/«вниз» в режиме полёта ──
+   Держим палец на кнопке — летим по вертикали (как Space / Q на клавиатуре);
+   отпустили — остановились. pointer capture держит нажатие, даже если палец
+   съехал с кружка. */
+const flyHold = { up: false, down: false };
+function flyBtnSetup(btn, key) {
+  const set = (on) => { flyHold[key] = on; btn.classList.toggle('act', on); };
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    btn.setPointerCapture?.(e.pointerId);
+    set(true);
+  });
+  const end = () => set(false);
+  btn.addEventListener('pointerup', end);
+  btn.addEventListener('pointercancel', end);
+  btn.addEventListener('lostpointercapture', end);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+flyBtnSetup($flyUp, 'up');
+flyBtnSetup($flyDn, 'down');
 
 /* ═══════════════════════════ VR для телефона (картонный шлем) ═══════════════════════════ */
 
@@ -2002,8 +2057,8 @@ renderer.setAnimationLoop(() => {
       feet.y +=  sp * fwd * spd;
       feet.z += (fz * fwd + rz * str) * spd;
 
-      if (has('Space')) feet.y += spd;                  // вверх
-      if (has('KeyQ'))  feet.y -= spd;                  // вниз
+      if (has('Space') || flyHold.up)   feet.y += spd;  // вверх
+      if (has('KeyQ')  || flyHold.down) feet.y -= spd;  // вниз
 
       /* не улетаем в бесконечность */
       feet.x = Math.max(flyB.minX, Math.min(flyB.maxX, feet.x));
@@ -2022,8 +2077,10 @@ renderer.setAnimationLoop(() => {
         feet.x = Math.max(ceilB.minX, Math.min(ceilB.maxX, feet.x + dx));
         feet.z = Math.max(ceilB.minZ, Math.min(ceilB.maxZ, feet.z + dz));
       } else {
-        moveAxis('x', dx);
-        moveAxis('z', dz);
+        /* пол: идём сквозь стены и мебель — без столкновений (moveAxis/obstacleDist
+           остаются только для справки; границы — как у полёта, чтобы не уйти в бесконечность) */
+        feet.x = Math.max(flyB.minX, Math.min(flyB.maxX, feet.x + dx));
+        feet.z = Math.max(flyB.minZ, Math.min(flyB.maxZ, feet.z + dz));
       }
     }
 
